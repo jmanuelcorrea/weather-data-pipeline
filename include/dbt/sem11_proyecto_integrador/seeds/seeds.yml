@@ -1,0 +1,7 @@
+version: 2
+
+seeds:
+  - name: locations
+    config:
+      column_types:
+        cvegeo: varchar(10)

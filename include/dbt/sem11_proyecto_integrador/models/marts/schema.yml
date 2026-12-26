@@ -1,0 +1,56 @@
+version: 2
+
+models:
+  - name: dim_localidad
+    description: "Dimension para las localidades INEGI"
+    columns:
+      - name: cvegeo
+        description: "clave INEGI de la localidad"
+        data_tests:
+          - unique
+          - not_null
+
+
+  - name: dim_tiempo
+    description: "Dimension para anio, mes, dia, hora, dia de la semana"
+    columns:
+      - name: fecha_hora
+        description: "fecha y hora pronostico"
+        data_tests:
+          - unique
+          - not_null
+
+  - name: fct_pronostico_horario
+    description: "tabla de hechos"
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments: 
+            combination_of_columns:
+              - execution_date 
+              - cvegeo 
+              - fecha_hora    
+    columns:
+      - name: cvegeo
+        description: "clave INEGI de la localidad"
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_localidad')
+                field: cvegeo
+
+      - name: fecha_hora
+        description: "fecha y hora pronostico"
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_tiempo')
+                field: fecha_hora
+
+      - name: execution_date
+        description: "fecha de ejecucion"
+        data_tests:
+          - not_null          
+
+          

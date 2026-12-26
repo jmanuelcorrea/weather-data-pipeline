@@ -1,0 +1,6 @@
+version: 2
+
+sources:
+  - name: et02_jmch_pi_redshiftschema  # si este nombre coincide con el esquema de redshift, entonces no hay que poner la variable schema para las tablas
+    tables:
+      - name: data_weather

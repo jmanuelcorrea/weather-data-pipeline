@@ -1,0 +1,23 @@
+CREATE TABLE et02_jmch_pi_redshiftschema.data_weather(
+ latitude DOUBLE PRECISION , 
+ longitude DOUBLE PRECISION , 
+ generationtime_ms DOUBLE PRECISION , 
+ utc_offset_seconds BIGINT , 
+ timezone varchar(100) , 
+ timezone_abbreviation varchar(100) , 
+ elevation DOUBLE PRECISION , 
+ hu_time varchar(100) , 
+ hu_temperature_2m varchar(100) , 
+ hu_apparent_temperature varchar(100) , 
+ hu_precipitation varchar(100) , 
+ hu_precipitation_probability varchar(100) , 
+ extracted_at timestamp,
+ cvegeo varchar(10), 
+ hly_time timestamp , 
+ hly_temperature_2m DOUBLE PRECISION , 
+ hly_apparent_temperature DOUBLE PRECISION , 
+ hly_precipitation DOUBLE PRECISION , 
+ hly_precipitation_probability BIGINT ,
+ processed_at  timestamp ,
+ execution_id varchar(10)
+ );
