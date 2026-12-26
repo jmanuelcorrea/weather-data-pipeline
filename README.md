@@ -1,45 +1,109 @@
-Overview
-========
+# Weather Data Pipeline (AWS, Airflow y dbt)
 
-Welcome to Astronomer! This project was generated after you ran 'astro dev init' using the Astronomer CLI. This readme describes the contents of the project, as well as how to run Apache Airflow on your local machine.
+Pipeline batch que extrae el pronóstico del tiempo de 5 localidades de México desde la API de [Open-Meteo](https://open-meteo.com/), lo procesa por capas y lo modela en Amazon Redshift Serverless.
 
-Project Contents
-================
+## Arquitectura
 
-Your Astro project contains the following files and folders:
+```mermaid
+flowchart LR
+    API[API Open-Meteo] --> L[AWS Lambda]
+    L -->|JSON| B[(S3 bronze)]
+    B --> G[AWS Glue / PySpark]
+    G -->|Parquet| S[(S3 silver)]
+    S -->|COPY + upsert| R[(Redshift: data_weather)]
+    R --> D[dbt: staging y marts]
 
-- dags: This folder contains the Python files for your Airflow Dags. By default, this directory includes one example Dag:
-    - `example_astronauts`: This Dag shows a simple ETL pipeline example that queries the list of astronauts currently in space from the Open Notify API and prints a statement for each astronaut. The Dag uses the TaskFlow API to define tasks in Python, and dynamic task mapping to dynamically print a statement for each astronaut. For more on how this Dag works, see our [Getting started tutorial](https://www.astronomer.io/docs/learn/get-started-with-airflow).
-- Dockerfile: This file contains a versioned Astro Runtime Docker image that provides a differentiated Airflow experience. If you want to execute other commands or overrides at runtime, specify them here.
-- include: This folder contains any additional files that you want to include as part of your project. It is empty by default.
-- packages.txt: Install OS-level packages needed for your project by adding them to this file. It is empty by default.
-- requirements.txt: Install Python packages needed for your project by adding them to this file. It is empty by default.
-- plugins: Add custom or community plugins for your project to this file. It is empty by default.
-- airflow_settings.yaml: Use this local-only file to specify Airflow Connections, Variables, and Pools instead of entering them in the Airflow UI as you develop Dags in this project.
+    A[Apache Airflow] -.orquesta.-> L
+    A -.-> G
+    A -.-> R
+    A -.-> D
+```
 
-Deploy Your Project Locally
-===========================
+## Tecnologías
 
-Start Airflow on your local machine by running 'astro dev start'.
+| Componente | Herramienta |
+|---|---|
+| Extracción | AWS Lambda (Python) |
+| Almacenamiento | Amazon S3 |
+| Transformación | AWS Glue (PySpark) |
+| Data warehouse | Amazon Redshift Serverless |
+| Modelado y pruebas | dbt (dbt-redshift) |
+| Orquestación | Apache Airflow con Astro CLI (Docker) |
 
-This command will spin up five Docker containers on your machine, each for a different Airflow component:
+## Flujo del pipeline
 
-- Postgres: Airflow's Metadata Database
-- Scheduler: The Airflow component responsible for monitoring and triggering tasks
-- Dag Processor: The Airflow component responsible for parsing Dags
-- API Server: The Airflow component responsible for serving the Airflow UI and API
-- Triggerer: The Airflow component responsible for triggering deferred tasks
+El DAG `weather_pipeline` se ejecuta manualmente y tiene 4 tareas:
 
-When all five containers are ready the command will open the browser to the Airflow UI at http://localhost:8080/. You should also be able to access your Postgres Database at 'localhost:5432/postgres' with username 'postgres' and password 'postgres'.
+1. **Lambda:** consulta la API y guarda un JSON por localidad en `bronze/data/<execution_id>/`.
+2. **Glue:** aplana los arreglos horarios y escribe Parquet en `silver/data_weather/<execution_id>/`.
+3. **Carga a Redshift:** `S3ToRedshiftOperator` con `UPSERT` sobre la tabla `data_weather`.
+4. **dbt build:** construye los modelos y ejecuta las pruebas.
 
-Note: If you already have either of the above ports allocated, you can either [stop your existing Docker containers or change the port](https://www.astronomer.io/docs/astro/cli/troubleshoot-locally#ports-are-not-available-for-my-local-airflow-webserver).
+## Modelo de datos
 
-Deploy Your Project to Astronomer
-=================================
+| Modelo | Tipo | Grano |
+|---|---|---|
+| `stg_weather__data_weather` | Vista | Localidad, hora pronosticada y fecha de extracción |
+| `dim_localidad` | Tabla (desde seed) | Una fila por localidad (`cvegeo`, clave INEGI) |
+| `dim_tiempo` | Tabla | Una fila por hora local |
+| `fct_pronostico_horario` | Tabla | `cvegeo` + `fecha_hora` + `execution_date` |
 
-If you have an Astronomer account, pushing code to a Deployment on Astronomer is simple. For deploying instructions, refer to Astronomer documentation: https://www.astronomer.io/docs/astro/deploy-code/
+Métricas: temperatura y sensación térmica (°C), precipitación (mm) y probabilidad de precipitación (%).
 
-Contact
-=======
+Pruebas de dbt: `not_null`, `unique`, `relationships` y combinación única del grano.
 
-The Astronomer CLI is maintained with love by the Astronomer team. To report a bug or suggest a change, reach out to our support.
+## Decisiones de diseño
+
+- **Identificador de ejecución:** `execution_id` (`YYYY_MM_DD`) se deriva de `dag_run.run_after` en hora de `America/Mexico_City`. No cambia al reintentar las tareas.
+- **Idempotencia:** las rutas en S3 se separan por `execution_id` y la carga a Redshift reemplaza los datos de esa fecha. Repetir una ejecución no duplica filas.
+- **Historial de pronósticos:** se conserva un pronóstico por fecha de extracción; la última ejecución del día reemplaza a las anteriores.
+- **Zona horaria:** la API entrega las horas en UTC y la capa de staging las convierte a hora local.
+- **Dependencias aisladas:** dbt se instala en un entorno virtual propio dentro de la imagen de Airflow.
+
+Resultado esperado por ejecución: 840 filas (5 localidades × 7 días × 24 horas).
+
+## Estructura del repositorio
+
+```
+dags/       DAG de Airflow
+lambda/     Código de extracción
+glue/       Job de PySpark (bronze a silver)
+sql/        DDL de la tabla de staging
+include/dbt Proyecto de dbt
+```
+
+## Cómo ejecutarlo
+
+### Requisitos
+
+- Cuenta de AWS, Docker y Astro CLI.
+- Buckets S3 bronze y silver, función Lambda, job de Glue y Redshift Serverless creados con sus permisos IAM.
+- Los nombres de los recursos están definidos en el código; ajústalos a los tuyos.
+
+### Pasos
+
+1. Crea el esquema en Redshift y ejecuta `sql/create_data_weather.sql`.
+2. Publica el código de `lambda/` y `glue/` en sus servicios.
+3. Crea `include/dbt/profiles.yml` (excluido de Git):
+
+```yaml
+sem11_proyecto_integrador:
+  target: dev
+  outputs:
+    dev:
+      type: redshift
+      host: <workgroup>.<cuenta>.<region>.redshift-serverless.amazonaws.com
+      port: 5439
+      user: <usuario>
+      password: <contraseña>
+      dbname: dev
+      schema: <esquema>
+      threads: 4
+```
+
+4. Instala los paquetes de dbt con `dbt deps` desde un entorno local con dbt, dentro de `include/dbt/sem11_proyecto_integrador`.
+5. Define las credenciales de AWS en `.env` y ejecuta `astro dev start`.
+6. En Airflow, crea la conexión `redshift_default`.
+7. Ejecuta el DAG `weather_pipeline`.
+
+
