@@ -4,20 +4,7 @@ Pipeline batch que extrae el pronóstico del tiempo de 5 localidades de México 
 
 ## Arquitectura
 
-```mermaid
-flowchart LR
-    API[API Open-Meteo] --> L[AWS Lambda]
-    L -->|JSON| B[(S3 bronze)]
-    B --> G[AWS Glue / PySpark]
-    G -->|Parquet| S[(S3 silver)]
-    S -->|COPY + upsert| R[(Redshift: data_weather)]
-    R --> D[dbt: staging y marts]
-
-    A[Apache Airflow] -.orquesta.-> L
-    A -.-> G
-    A -.-> R
-    A -.-> D
-```
+![Arquitectura del pipeline](docs/arquitectura.jpg)
 
 ## Tecnologías
 
