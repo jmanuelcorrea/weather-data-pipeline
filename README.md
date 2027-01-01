@@ -16,6 +16,7 @@ Pipeline batch que extrae el pronóstico del tiempo de 5 localidades de México 
 | Data warehouse | Amazon Redshift Serverless |
 | Modelado y pruebas | dbt (dbt-redshift) |
 | Orquestación | Apache Airflow con Astro CLI (Docker) |
+| Infraestructura como código | Terraform |
 
 ## Flujo del pipeline
 
@@ -57,6 +58,7 @@ lambda/     Código de extracción
 glue/       Job de PySpark (bronze a silver)
 sql/        DDL de la tabla de staging
 include/dbt Proyecto de dbt
+terraform/  Infraestructura y copia del código con los nombres de recursos de Terraform
 ```
 
 ## Cómo ejecutarlo
@@ -94,3 +96,21 @@ sem11_proyecto_integrador:
 7. Ejecuta el DAG `weather_pipeline`.
 
 
+## Despliegue con Terraform
+
+Alternativa a la creación manual. La carpeta `terraform/` crea los buckets S3, la función Lambda, el job de Glue, Redshift Serverless, el security group y los roles y políticas IAM.
+
+### Requisitos previos
+
+- Bucket y tabla de DynamoDB para el state remoto (ajusta `backend.tf`).
+- Las variables `environment`, `my_ip` y `redshift_password`, en `terraform.tfvars` (excluido de Git) o como `TF_VAR_<nombre>`.
+
+### Pasos
+
+1. Desde `terraform/`, ejecuta `terraform init`, `terraform plan` y `terraform apply`.
+2. En el Redshift creado, crea el esquema y ejecuta `sql/create_data_weather.sql`.
+3. En Airflow, crea la conexión `redshift_terraform` con el valor del output `redshift_endpoint`.
+4. En `include/dbt/profiles.yml`, agrega el target `tf` con los datos del nuevo Redshift.
+5. El usuario de AWS que usa Airflow necesita permisos para ejecutar la Lambda y el job de Glue, leer el bucket silver y acceder al resto de recursos del pipeline.
+6. Ejecuta el DAG `weather_pipeline_tf`.
+7. Al terminar, ejecuta `terraform destroy`. Elimina también los datos de los buckets y de Redshift.

@@ -22,3 +22,10 @@ Dockerfile.bak
 dags/exampledag.py
 dags/test0[2-4]_*.py
 dags/test_aws_conexion.py
+
+# Terraform
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfvars
+*.zip
